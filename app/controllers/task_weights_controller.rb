@@ -3,7 +3,7 @@ class TaskWeightsController < ApplicationController
   before_action :find_project_by_project_id, only: [:index]
 
   def index
-    authorize :view_task_weight_report, :index, false
+    authorize :task_weights, :index, false
     return if response.status == 403 || performed?
 
     @period = params[:period].presence || 'this_month'
