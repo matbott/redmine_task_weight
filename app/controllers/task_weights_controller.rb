@@ -4,6 +4,8 @@ class TaskWeightsController < ApplicationController
 
   def index
     authorize :view_task_weight_report, :index, false
+    return if response.status == 403 || performed?
+
     @period = params[:period].presence || 'this_month'
     @period_date_range = case @period
                          when 'last_30_days'

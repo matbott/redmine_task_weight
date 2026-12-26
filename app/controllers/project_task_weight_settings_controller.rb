@@ -3,6 +3,7 @@ class ProjectTaskWeightSettingsController < ApplicationController
 
   def save
     authorize :manage_task_weight_rules, :save, false
+    return if response.status == 403 || performed?
 
     settings = (Setting.plugin_redmine_task_weight || {}).deep_dup
     settings['project_rules'] ||= {}
