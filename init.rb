@@ -35,6 +35,10 @@ Redmine::Plugin.register :redmine_task_weight do
   # Project module that enables the workload report for each project.
   project_module :task_weight do
     permission :view_task_weight_report, { task_weights: [:index] }, read: true
+    permission :manage_task_weight_rules,
+               { project_task_weight_settings: [:save] },
+               require: :member,
+               read: false
   end
 
   # Project report menu entry.

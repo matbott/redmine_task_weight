@@ -48,7 +48,9 @@
           if (prioId && prioFactors[prioId] !== undefined) {
             calculated = parseFloat(prioFactors[prioId]) || 1.0;
           } else {
-            calculated = parseFloat(prioId) || 1.0;
+            // Mirror IssuePriority#position (what the server uses) instead of
+            // the raw priority id.
+            calculated = priorityPosition(prioSelect);
           }
         } else if (mode === 'factorial') {
           var trackerFactors = projectRules.tracker_factors || {};
@@ -58,7 +60,7 @@
           var catF = (catFactors[catId] !== undefined) ? parseFloat(catFactors[catId]) : 1.0;
 
           var prioFactors = projectRules.priority_factors || {};
-          var prioF = (prioId && prioFactors[prioId] !== undefined) ? parseFloat(prioFactors[prioId]) : 1.0;
+          var prioF = (prioId && prioFactors[prioId] !== undefined) ? parseFloat(prioFactors[prioId]) : priorityPosition(prioSelect);
 
           var customCfF = 1.0;
           var extraCfId = projectRules.custom_field_id;
@@ -79,6 +81,22 @@
         }
 
         weightInput.value = formatWeightVal(calculated);
+      }
+
+      // The server treats "value differs from the previous stored one" as a
+      // manual override, so writing the auto value must not look like typing:
+      // keep dataset.manualEdited unset and never trigger the input handler.
+      function priorityPosition(prioSelect) {
+        if (!prioSelect) return 1.0;
+        var idx = prioSelect.selectedIndex;
+        if (idx < 0 || !prioSelect.options[idx]) return 1.0;
+        var opt = prioSelect.options[idx];
+        var dataPosition = opt.getAttribute('data-position');
+        if (dataPosition !== null && dataPosition !== '') {
+          var parsed = parseFloat(dataPosition);
+          if (!isNaN(parsed)) return parsed;
+        }
+        return parseFloat(opt.value) || 1.0;
       }
 
       function initWeightScript() {

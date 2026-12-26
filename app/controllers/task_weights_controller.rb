@@ -4,6 +4,7 @@ class TaskWeightsController < ApplicationController
   before_action :authorize, only: [:index]
 
   def index
+    authorize! :view_task_weight_report, @project, :global => false
     @period = params[:period].presence || 'this_month'
     @period_date_range = case @period
                          when 'last_30_days'
