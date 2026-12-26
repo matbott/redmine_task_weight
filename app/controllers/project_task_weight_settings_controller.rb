@@ -2,7 +2,7 @@ class ProjectTaskWeightSettingsController < ApplicationController
   before_action :find_project_by_project_id, only: [:save]
 
   def save
-    authorize! :manage_task_weight_rules, @project, :global => false
+    authorize :manage_task_weight_rules, :save, false
 
     settings = (Setting.plugin_redmine_task_weight || {}).deep_dup
     settings['project_rules'] ||= {}
