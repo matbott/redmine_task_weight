@@ -7,7 +7,7 @@
 <div class="tw-project-settings" style="max-width: 760px;">
   <h3><%= l(:label_task_weight_settings) %></h3>
 
-  <%= form_tag task_weight_settings_path(@project), method: :post, class: 'tabular' do %>
+  <%= form_tag project_task_weight_settings_path(@project), method: :post, class: 'tabular' do %>
     <fieldset class="box">
       <legend><%= t(:label_task_weight_calculation_mode, project: @project.name) %></legend>
       <p>
@@ -46,7 +46,7 @@
       <p class="tw-hint" style="color: #64748b;">
         <%= l(:text_weight_recalculate_help) %>
       </p>
-      <%= form_tag task_weight_recalculate_path(@project), method: :post do %>
+      <%= form_tag project_task_weight_recalculate_path(@project), method: :post do %>
         <p>
           <label style="float: none; width: auto; display: inline-flex; align-items: center; gap: 6px;">
             <%= check_box_tag 'include_closed', '1', false, id: 'tw_project_include_closed' %>

@@ -353,7 +353,7 @@
               <p class="tw-hint">
                 <%= l(:text_weight_recalculate_help) %>
               </p>
-              <%= form_tag task_weight_recalculate_path(project), method: :post, style: 'display: inline;' do %>
+              <%= form_tag project_task_weight_recalculate_path(project), method: :post, style: 'display: inline;' do %>
                 <label class="tw-radio-item" style="margin-right: 12px !important;">
                   <%= check_box_tag 'include_closed', '1', false, id: "tw_include_closed_#{project.id}" %>
                   <span><%= l(:label_task_weight_include_closed) %></span>
