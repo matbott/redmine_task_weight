@@ -149,7 +149,11 @@
         <p class="tw-hint"><strong><%= l(:label_task_weight_visible_for_admins_none) %></strong></p>
       <% end %>
 
-      <%= form_tag task_weight_field_visibility_path, method: :post, id: 'tw_visibility_form' do %>
+      <%# The plugin settings page wraps this partial in Redmine's own <form>, so a nested
+          <form> here would be dropped by the browser. The checkboxes and the button live in
+          the parent form; the button submits the visibility endpoint with fetch and a CSRF
+          token taken from the page. %>
+      <div id="tw_visibility_form">
         <% roles_for_visibility.each do |role| %>
           <label class="tw-radio-item" style="margin-right: 10px !important;">
             <%= check_box_tag 'task_weight_role_ids[]', role.id, weight_role_ids.include?(role.id), id: "tw_role_#{role.id}" %>
@@ -159,12 +163,15 @@
         <div style="margin-top: 12px; display: flex; gap: 10px; align-items: center;">
           <button type="button" class="tw-radio-item" onclick="twToggleRoles(true);"><%= l(:label_task_weight_select_all) %></button>
           <button type="button" class="tw-radio-item" onclick="twToggleRoles(false);"><%= l(:label_task_weight_deselect_all) %></button>
-          <%= submit_tag l(:label_task_weight_apply_visible), name: nil, class: 'tw-radio-item' %>
+          <button type="button" class="tw-radio-item" id="tw_apply_visibility_btn"
+                  onclick="twSubmitVisibility('<%= task_weight_field_visibility_path %>');">
+            <%= l(:label_task_weight_apply_visible) %>
+          </button>
         </div>
         <p class="tw-hint" style="margin-top: 8px;">
           <%= l(:label_task_weight_visible_for_admins_help) %>
         </p>
-      <% end %>
+      </div>
     </div>
   <% end %>
 
@@ -356,13 +363,16 @@
               <p class="tw-hint">
                 <%= l(:text_weight_recalculate_help) %>
               </p>
-              <%= form_tag project_task_weight_recalculate_path(project), method: :post, style: 'display: inline;' do %>
+              <div>
                 <label class="tw-radio-item" style="margin-right: 12px !important;">
                   <%= check_box_tag 'include_closed', '1', false, id: "tw_include_closed_#{project.id}" %>
                   <span><%= l(:label_task_weight_include_closed) %></span>
                 </label>
-                <%= submit_tag l(:label_task_weight_recalculate_button), name: nil, class: 'tw-radio-item' %>
-              <% end %>
+                <button type="button" class="tw-radio-item"
+                        onclick="twSubmitRecalculate('<%= project_task_weight_recalculate_path(project) %>', 'tw_include_closed_<%= project.id %>');">
+                  <%= l(:label_task_weight_recalculate_button) %>
+                </button>
+              </div>
             </div>
           <% end %>
 
@@ -427,6 +437,34 @@
           document.querySelectorAll('#tw_visibility_form input[type="checkbox"]').forEach(function(cb) {
             cb.checked = checked;
           });
+        }
+
+        function twSubmitRecalculate(url, includeClosedId) {
+          var token = document.querySelector('input[name="authenticity_token"]');
+          var cb = document.getElementById(includeClosedId);
+          var body = 'include_closed=' + (cb && cb.checked ? '1' : '0') +
+                     '&authenticity_token=' + encodeURIComponent(token ? token.value : '');
+          fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'text/html' },
+            body: body
+          }).then(function() { window.location.reload(); });
+        }
+
+        function twSubmitVisibility(url) {
+          var token = document.querySelector('input[name="authenticity_token"]');
+          var params = [];
+          document.querySelectorAll('#tw_visibility_form input[type="checkbox"]').forEach(function(cb) {
+            if (cb.checked) { params.push('task_weight_role_ids%5B%5D=' + encodeURIComponent(cb.value)); }
+          });
+          var body = params.join('&') + '&authenticity_token=' + encodeURIComponent(token ? token.value : '');
+          fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'text/html' },
+            body: body
+          }).then(function() { window.location.reload(); });
         }
 
         document.addEventListener("DOMContentLoaded", function() {
