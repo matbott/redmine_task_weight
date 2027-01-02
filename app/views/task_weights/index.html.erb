@@ -194,22 +194,26 @@
     <div>
       <h2>⚖️ <%= l(:label_task_weight_report) %> &mdash; <%= @project.name %></h2>
       <p class="tw-subtitle">
-        Monitor the team's active workload and completed score.
+        <%= l(:label_task_weight_report_subtitle) %>
       </p>
     </div>
 
     <!-- Completed-score period filter. -->
+    <%
+      period_labels = {
+        'this_month' => l(:label_task_weight_period_this_month),
+        'last_30_days' => l(:label_task_weight_period_last_30_days),
+        'this_year' => l(:label_task_weight_period_this_year),
+        'all_time' => l(:label_task_weight_period_all_time)
+      }
+      current_period_label = period_labels[@period] || period_labels['this_month']
+    %>
     <div class="tw-period-box">
-      <label for="period_select">Score Period:</label>
+      <label for="period"><%= l(:label_task_weight_score_period) %></label>
       <form method="get" action="<%= url_for(controller: 'task_weights', action: 'index', project_id: @project) %>" style="margin: 0;">
 
-        <%= select_tag 'period', options_for_select([
-              ['This Month', 'this_month'],
-              ['Last 30 Days', 'last_30_days'],
-              ['This Year', 'this_year'],
-              ['All Time', 'all_time']
-            ], @period),
-            onchange: 'this.form.submit();' %>
+        <%= select_tag 'period', options_for_select(period_labels.to_a, @period),
+            id: 'period', onchange: 'this.form.submit();' %>
       </form>
     </div>
   </div>
@@ -217,35 +221,35 @@
   <!-- KPI cards. -->
   <div class="tw-kpi-grid">
     <div class="tw-kpi-card">
-      <div class="kpi-label">📦 Total Pending Workload</div>
-      <div class="kpi-value"><%= @total_open_weight %> <span class="kpi-unit">pts</span></div>
-      <div class="kpi-sub"><%= @total_open_issues %> open issues in the queue</div>
+      <div class="kpi-label">📦 <%= l(:label_total_pending_workload) %></div>
+      <div class="kpi-value"><%= @total_open_weight %> <span class="kpi-unit"><%= l(:label_task_weight_pts) %></span></div>
+      <div class="kpi-sub"><%= t(:text_weight_open_issues_queue, count: @total_open_issues) %></div>
     </div>
 
     <div class="tw-kpi-card">
-      <div class="kpi-label">⚖️ Average / Assignee</div>
-      <div class="kpi-value"><%= @avg_open_weight_per_user %> <span class="kpi-unit">pts</span></div>
-      <div class="kpi-sub"><%= @active_user_count %> assignees with active work</div>
+      <div class="kpi-label">⚖️ <%= l(:label_average_per_assignee) %></div>
+      <div class="kpi-value"><%= @avg_open_weight_per_user %> <span class="kpi-unit"><%= l(:label_task_weight_pts) %></span></div>
+      <div class="kpi-sub"><%= t(:text_weight_assignees_active_work, count: @active_user_count) %></div>
     </div>
 
     <div class="tw-kpi-card">
-      <div class="kpi-label">⚠️ Highest Active Workload</div>
+      <div class="kpi-label">⚠️ <%= l(:label_highest_active_workload) %></div>
       <div class="kpi-value" style="font-size: 1.25em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
         <%= @top_loaded_user || '-' %>
       </div>
       <div class="kpi-sub">
         <% if @top_loaded_user %>
-          <%= @top_loaded_weight %> pts currently assigned
+          <%= t(:text_weight_points_assigned, weight: @top_loaded_weight) %>
         <% else %>
-          No assigned workload
+          <%= l(:text_weight_no_assigned_workload) %>
         <% end %>
       </div>
     </div>
 
     <div class="tw-kpi-card tw-kpi-success">
-      <div class="kpi-label">🏆 Completed Score (<%= @period == 'this_month' ? 'This Month' : (@period == 'last_30_days' ? 'Last 30 Days' : (@period == 'this_year' ? 'This Year' : 'All Time')) %>)</div>
-      <div class="kpi-value"><%= @total_closed_weight %> <span class="kpi-unit">pts</span></div>
-      <div class="kpi-sub"><%= @total_closed_issues %> completed issues</div>
+      <div class="kpi-label">🏆 <%= l(:label_completed_score) %> (<%= current_period_label %>)</div>
+      <div class="kpi-value"><%= @total_closed_weight %> <span class="kpi-unit"><%= l(:label_task_weight_pts) %></span></div>
+      <div class="kpi-sub"><%= t(:text_weight_completed_issues, count: @total_closed_issues) %></div>
     </div>
   </div>
 
@@ -255,11 +259,11 @@
       <table class="tw-report-table">
         <thead>
           <tr>
-            <th>Assignee / User</th>
-            <th class="tw-cell-center" style="width: 120px;">Open Issues</th>
-            <th class="tw-cell-right" style="width: 130px;">Pending Weight</th>
-            <th style="width: 250px;">Distribution (% Workload)</th>
-            <th class="tw-cell-right" style="width: 180px;">🏆 Completed Score</th>
+            <th><%= l(:label_task_weight_assignee) %></th>
+            <th class="tw-cell-center" style="width: 120px;"><%= l(:label_task_weight_open_issues) %></th>
+            <th class="tw-cell-right" style="width: 130px;"><%= l(:label_task_weight_pending_weight) %></th>
+            <th style="width: 250px;"><%= l(:label_task_weight_distribution) %></th>
+            <th class="tw-cell-right" style="width: 180px;">🏆 <%= l(:label_task_weight_completed_scores) %></th>
           </tr>
         </thead>
         <tbody>
@@ -289,7 +293,7 @@
             <tr>
               <td><strong><%= user_name %></strong></td>
               <td class="tw-cell-center"><%= stats[:open_count] %></td>
-              <td class="tw-cell-right tw-cell-strong"><%= stats[:open_weight].round(1) %> pts</td>
+              <td class="tw-cell-right tw-cell-strong"><%= stats[:open_weight].round(1) %> <%= l(:label_task_weight_pts) %></td>
               <td>
                 <div class="tw-progress-wrapper">
                   <span class="tw-pct <%= bar_class %>"><%= pct %>%</span>
@@ -299,24 +303,24 @@
                 </div>
               </td>
               <td class="tw-cell-right">
-                <span class="tw-cell-success"><%= stats[:closed_weight].round(1) %> pts</span>
-                <span class="tw-cell-success-sub">(<%= stats[:closed_count] %> closed)</span>
+                <span class="tw-cell-success"><%= stats[:closed_weight].round(1) %> <%= l(:label_task_weight_pts) %></span>
+                <span class="tw-cell-success-sub"><%= t(:label_task_weight_closed_count, count: stats[:closed_count]) %></span>
               </td>
             </tr>
           <% end %>
         </tbody>
         <tfoot>
           <tr>
-            <td>PROJECT TOTAL</td>
+            <td><%= l(:label_task_weight_project_total) %></td>
             <td class="tw-cell-center"><%= @total_open_issues %></td>
-            <td class="tw-cell-right"><%= @total_open_weight %> pts</td>
-            <td>100% Active Workload</td>
-            <td class="tw-cell-right tw-cell-success"><%= @total_closed_weight %> pts (<%= @total_closed_issues %> closed)</td>
+            <td class="tw-cell-right"><%= @total_open_weight %> <%= l(:label_task_weight_pts) %></td>
+            <td><%= l(:label_task_weight_active_workload) %></td>
+            <td class="tw-cell-right tw-cell-success"><%= @total_closed_weight %> <%= l(:label_task_weight_pts) %> <%= t(:label_task_weight_closed_count, count: @total_closed_issues) %></td>
           </tr>
         </tfoot>
       </table>
     <% else %>
-      <p class="tw-empty">No issues were found in this project.</p>
+      <p class="tw-empty"><%= l(:text_weight_no_issues) %></p>
     <% end %>
   </div>
 </div>

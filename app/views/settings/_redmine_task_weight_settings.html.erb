@@ -1,8 +1,12 @@
-<% 
+<%
   all_settings = (settings || {}).with_indifferent_access
   p_rules = all_settings[:project_rules] || {}
   projects = Project.active.order(:name)
   all_custom_fields = IssueCustomField.order(:name)
+  weight_field = RedmineTaskWeight::Configuration.weight_field
+  weight_roles = weight_field ? weight_field.roles.to_a : []
+  weight_role_ids = weight_roles.map(&:id)
+  roles_for_visibility = Role.givable.order(:name)
 %>
 
 <style type="text/css">
@@ -127,19 +131,53 @@
     font-size: 0.92em;
     margin-top: 15px;
   }
+  .tw-hint {
+    margin: 0 0 10px 0;
+    color: #64748b;
+    font-size: 0.88em;
+  }
 </style>
 
 <div class="tw-container">
+  <% if weight_field %>
+    <div class="tw-card" id="tw_visibility_card">
+      <h3 class="tw-section-title"><%= l(:label_task_weight_show_field) %>: <%= weight_field.name %></h3>
+      <p class="tw-hint"><%= l(:label_task_weight_visible_for_admins_help) %></p>
+      <% if weight_roles.any? %>
+        <p class="tw-hint"><strong><%= t(:label_task_weight_visible_for_admins, roles: weight_roles.map(&:name).join(', ')) %></strong></p>
+      <% else %>
+        <p class="tw-hint"><strong><%= l(:label_task_weight_visible_for_admins_none) %></strong></p>
+      <% end %>
+
+      <%= form_tag task_weight_field_visibility_path, method: :post, id: 'tw_visibility_form' do %>
+        <% roles_for_visibility.each do |role| %>
+          <label class="tw-radio-item" style="margin-right: 10px !important;">
+            <%= check_box_tag 'task_weight_role_ids[]', role.id, weight_role_ids.include?(role.id), id: "tw_role_#{role.id}" %>
+            <span><%= role.name %></span>
+          </label>
+        <% end %>
+        <div style="margin-top: 12px; display: flex; gap: 10px; align-items: center;">
+          <button type="button" class="tw-radio-item" onclick="twToggleRoles(true);"><%= l(:label_task_weight_select_all) %></button>
+          <button type="button" class="tw-radio-item" onclick="twToggleRoles(false);"><%= l(:label_task_weight_deselect_all) %></button>
+          <%= submit_tag l(:label_task_weight_apply_visible), name: nil, class: 'tw-radio-item' %>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+
   <div class="tw-card">
-    <h3 class="tw-section-title">Task Weight Settings by Project</h3>
-    <p style="margin: 0 0 15px 0; color: #64748b; font-size: 0.95em;">
-      Select a project and configure its calculation mode. Fields that do not apply to the selected mode will be disabled.
+    <h3 class="tw-section-title"><%= l(:label_task_weight_settings_by_project) %></h3>
+    <p class="tw-hint">
+      <%= l(:text_weight_settings_description) %>
+    </p>
+    <p class="tw-hint">
+      <%= l(:text_weight_settings_intro) %>
     </p>
 
     <% if projects.any? %>
       <div style="margin-bottom: 20px; display: flex; gap: 30px; flex-wrap: wrap; align-items: center;">
         <div>
-          <label for="task_weight_project_select" style="font-weight: 600 !important; margin-right: 10px !important;">Select Project:</label>
+          <label for="task_weight_project_select" style="font-weight: 600 !important; margin-right: 10px !important;"><%= l(:label_task_weight_select_project) %></label>
           <select id="task_weight_project_select" onchange="showProjectRules(this.value);" style="font-size: 1em; padding: 6px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff;">
             <% projects.each_with_index do |project, idx| %>
               <option value="<%= project.id %>"><%= project.name %></option>
@@ -148,15 +186,15 @@
         </div>
 
         <div>
-          <label for="settings_weight_custom_field_id" style="font-weight: 600 !important; margin-right: 10px !important;">Weight Target Field:</label>
+          <label for="settings_weight_custom_field_id" style="font-weight: 600 !important; margin-right: 10px !important;"><%= l(:label_task_weight_target_field) %></label>
           <%= select_tag "settings[weight_custom_field_id]",
-                options_for_select([["(Auto: Task Weight)", ""]] + all_custom_fields.map { |cf| ["#{cf.name} (#{cf.field_format})", cf.id.to_s] }, all_settings[:weight_custom_field_id].to_s),
+                options_for_select([[l(:label_task_weight_target_field_auto), ""]] + all_custom_fields.map { |cf| ["#{cf.name} (#{cf.field_format})", cf.id.to_s] }, all_settings[:weight_custom_field_id].to_s),
                 style: "font-size: 1em; padding: 6px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff;" %>
         </div>
       </div>
 
       <% projects.each_with_index do |project, idx| %>
-        <% 
+        <%
           p_setting = (p_rules[project.id] || p_rules[project.id.to_s] || {}).with_indifferent_access
           current_mode = p_setting[:mode] || 'factorial'
           tracker_factors = p_setting[:tracker_factors] || {}
@@ -166,41 +204,41 @@
           custom_field_factors = p_setting[:custom_field_factors] || {}
         %>
         <div id="project_rules_<%= project.id %>" class="project-rules-block" style="<%= idx == 0 ? '' : 'display: none;' %>">
-          
+
           <!-- Calculation mode (three options). -->
           <div class="tw-subcard" style="margin-bottom: 15px;">
-            <h5 style="margin-bottom: 8px;">Calculation Mode for <%= project.name %></h5>
+            <h5 style="margin-bottom: 8px;"><%= t(:label_task_weight_calculation_mode, project: project.name) %></h5>
             <div class="tw-radio-group">
               <label class="tw-radio-item">
                 <%= radio_button_tag "settings[project_rules][#{project.id}][mode]", 'factorial', current_mode == 'factorial',
                       onchange: "updateModeUI(#{project.id}, 'factorial');" %>
-                <span><strong>Multiplicative Formula</strong></span>
+                <span><strong><%= l(:label_task_weight_mode_factorial) %></strong></span>
               </label>
               <label class="tw-radio-item">
                 <%= radio_button_tag "settings[project_rules][#{project.id}][mode]", 'priority', current_mode == 'priority',
                       onchange: "updateModeUI(#{project.id}, 'priority');" %>
-                <span><strong>Priority Only</strong></span>
+                <span><strong><%= l(:label_task_weight_mode_priority) %></strong></span>
               </label>
               <label class="tw-radio-item" style="border-color: #f59e0b; background: #fffbeb;">
                 <%= radio_button_tag "settings[project_rules][#{project.id}][mode]", 'manual', current_mode == 'manual',
                       onchange: "updateModeUI(#{project.id}, 'manual');" %>
-                <span style="color: #b45309;"><strong>Manual Mode (No Automatic Calculation)</strong></span>
+                <span style="color: #b45309;"><strong><%= l(:label_task_weight_mode_manual) %></strong></span>
               </label>
             </div>
 
             <div id="notice_manual_<%= project.id %>" class="tw-notice" style="<%= current_mode == 'manual' ? '' : 'display: none;' %>">
-              ✍️ <strong>Manual Mode Active:</strong> Issues in this project will not be calculated automatically. Each issue will keep only the weight entered by an authorized user.
+              ✍️ <%= l(:text_weight_mode_manual_notice) %>
             </div>
           </div>
 
           <!-- Optional extra custom field. -->
           <div id="block_custom_field_<%= project.id %>" class="tw-subcard" style="margin-bottom: 15px;">
-            <h5 style="margin-bottom: 4px;">Additional Custom Field (Optional)</h5>
-            <p style="margin: 0 0 8px 0; color: #64748b; font-size: 0.88em;">
-              Select a List or Numeric field (for example, Complexity or Points) to include it as a multiplier.
+            <h5 style="margin-bottom: 4px;"><%= l(:label_task_weight_extra_field) %></h5>
+            <p class="tw-hint">
+              <%= l(:text_weight_extra_field_help) %>
             </p>
-            <%= select_tag "settings[project_rules][#{project.id}][custom_field_id]", 
-                  options_for_select([["(None)", ""]] + all_custom_fields.map { |cf| ["#{cf.name} (#{cf.field_format})", cf.id.to_s] }, custom_field_id),
+            <%= select_tag "settings[project_rules][#{project.id}][custom_field_id]",
+                  options_for_select([[l(:label_task_weight_extra_field_none), ""]] + all_custom_fields.map { |cf| ["#{cf.name} (#{cf.field_format})", cf.id.to_s] }, custom_field_id),
                   onchange: "toggleCustomFieldFactors(#{project.id}, this.value);",
                   style: "padding: 6px 10px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff;" %>
           </div>
@@ -209,18 +247,18 @@
           <div class="tw-grid">
             <!-- Factors by tracker. -->
             <div id="block_tracker_<%= project.id %>" class="tw-subcard">
-              <h5>1. Tracker Factors</h5>
+              <h5><%= l(:label_task_weight_tracker_factors) %></h5>
               <% if project.trackers.any? %>
                 <table class="tw-table">
                   <thead>
-                    <tr><th>Tracker</th><th style="text-align: center; width: 80px;">Factor</th></tr>
+                    <tr><th><%= l(:label_task_weight_tracker) %></th><th style="text-align: center; width: 80px;"><%= l(:label_task_weight_factor) %></th></tr>
                   </thead>
                   <tbody>
                     <% project.trackers.each do |tracker| %>
                       <tr>
                         <td><strong><%= tracker.name %></strong></td>
                         <td style="text-align: center;">
-                          <%= text_field_tag "settings[project_rules][#{project.id}][tracker_factors][#{tracker.id}]", 
+                          <%= text_field_tag "settings[project_rules][#{project.id}][tracker_factors][#{tracker.id}]",
                                 tracker_factors[tracker.id.to_s] || '1.0', class: 'tw-input-num' %>
                         </td>
                       </tr>
@@ -228,22 +266,22 @@
                   </tbody>
                 </table>
               <% else %>
-                <p style="color: #94a3b8; font-size: 0.9em; margin: 0;">No trackers are configured for this project.</p>
+                <p class="tw-hint"><%= l(:label_task_weight_no_trackers) %></p>
               <% end %>
             </div>
 
             <!-- Factors by category. -->
             <div id="block_category_<%= project.id %>" class="tw-subcard">
-              <h5>2. Category Factors</h5>
+              <h5><%= l(:label_task_weight_category_factors) %></h5>
               <table class="tw-table">
                 <thead>
-                  <tr><th>Category</th><th style="text-align: center; width: 80px;">Factor</th></tr>
+                  <tr><th><%= l(:label_task_weight_category) %></th><th style="text-align: center; width: 80px;"><%= l(:label_task_weight_factor) %></th></tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td><i>(No Category)</i></td>
+                    <td><i><%= l(:label_task_weight_no_category) %></i></td>
                     <td style="text-align: center;">
-                      <%= text_field_tag "settings[project_rules][#{project.id}][category_factors][0]", 
+                      <%= text_field_tag "settings[project_rules][#{project.id}][category_factors][0]",
                             category_factors['0'] || '1.0', class: 'tw-input-num' %>
                     </td>
                   </tr>
@@ -251,7 +289,7 @@
                     <tr>
                       <td><%= cat.name %></td>
                       <td style="text-align: center;">
-                        <%= text_field_tag "settings[project_rules][#{project.id}][category_factors][#{cat.id}]", 
+                        <%= text_field_tag "settings[project_rules][#{project.id}][category_factors][#{cat.id}]",
                               category_factors[cat.id.to_s] || '1.0', class: 'tw-input-num' %>
                       </td>
                     </tr>
@@ -262,17 +300,17 @@
 
             <!-- Factors by priority. -->
             <div id="block_priority_<%= project.id %>" class="tw-subcard">
-              <h5>3. Priority Factors</h5>
+              <h5><%= l(:label_task_weight_priority_factors) %></h5>
               <table class="tw-table">
                 <thead>
-                  <tr><th>Priority</th><th style="text-align: center; width: 80px;">Factor</th></tr>
+                  <tr><th><%= l(:label_task_weight_priority) %></th><th style="text-align: center; width: 80px;"><%= l(:label_task_weight_factor) %></th></tr>
                 </thead>
                 <tbody>
                   <% IssuePriority.active.each do |prio| %>
                     <tr>
                       <td><%= prio.name %></td>
                       <td style="text-align: center;">
-                        <%= text_field_tag "settings[project_rules][#{project.id}][priority_factors][#{prio.id}]", 
+                        <%= text_field_tag "settings[project_rules][#{project.id}][priority_factors][#{prio.id}]",
                               priority_factors[prio.id.to_s] || prio.position.to_s, class: 'tw-input-num' %>
                       </td>
                     </tr>
@@ -287,17 +325,17 @@
             <% next unless cf.field_format == 'list' && cf.possible_values.any? %>
             <div id="cf_factors_<%= project.id %>_<%= cf.id %>" class="cf-factors-block-<%= project.id %>" style="<%= custom_field_id == cf.id.to_s ? '' : 'display: none;' %> margin-top: 20px;">
               <div class="tw-subcard">
-                <h5>4. Factors for "<%= cf.name %>" Options</h5>
+                <h5><%= t(:label_task_weight_custom_field_factors, field: cf.name) %></h5>
                 <table class="tw-table" style="max-width: 450px;">
                   <thead>
-                    <tr><th>Text Option</th><th style="text-align: center; width: 80px;">Factor</th></tr>
+                    <tr><th><%= l(:label_task_weight_option) %></th><th style="text-align: center; width: 80px;"><%= l(:label_task_weight_factor) %></th></tr>
                   </thead>
                   <tbody>
                     <% cf.possible_values.each do |val| %>
                       <tr>
                         <td><strong><%= val %></strong></td>
                         <td style="text-align: center;">
-                          <%= text_field_tag "settings[project_rules][#{project.id}][custom_field_factors][#{cf.id}][#{val}]", 
+                          <%= text_field_tag "settings[project_rules][#{project.id}][custom_field_factors][#{cf.id}][#{val}]",
                                 (custom_field_factors[cf.id.to_s] || {})[val] || '1.0', class: 'tw-input-num' %>
                         </td>
                       </tr>
@@ -305,6 +343,23 @@
                   </tbody>
                 </table>
               </div>
+            </div>
+          <% end %>
+
+          <!-- Apply the current rules to the issues that already exist. -->
+          <% if project.module_enabled?(:task_weight) %>
+            <div class="tw-subcard" style="margin-top: 20px;">
+              <h5 style="margin-bottom: 4px;"><%= l(:label_task_weight_recalculate_title) %></h5>
+              <p class="tw-hint">
+                <%= l(:text_weight_recalculate_help) %>
+              </p>
+              <%= form_tag task_weight_recalculate_path(project), method: :post, style: 'display: inline;' do %>
+                <label class="tw-radio-item" style="margin-right: 12px !important;">
+                  <%= check_box_tag 'include_closed', '1', false, id: "tw_include_closed_#{project.id}" %>
+                  <span><%= l(:label_task_weight_include_closed) %></span>
+                </label>
+                <%= submit_tag l(:label_task_weight_recalculate_button), name: nil, class: 'tw-radio-item' %>
+              <% end %>
             </div>
           <% end %>
 
@@ -316,8 +371,8 @@
           var blocks = document.querySelectorAll('.project-rules-block');
           blocks.forEach(function(b) { b.style.display = 'none'; });
           var target = document.getElementById('project_rules_' + projectId);
-          if (target) { 
-            target.style.display = 'block'; 
+          if (target) {
+            target.style.display = 'block';
             var checkedMode = target.querySelector('input[name^="settings[project_rules][' + projectId + '][mode]"]:checked');
             if (checkedMode) {
               updateModeUI(projectId, checkedMode.value);
@@ -365,6 +420,12 @@
           }
         }
 
+        function twToggleRoles(checked) {
+          document.querySelectorAll('#tw_visibility_form input[type="checkbox"]').forEach(function(cb) {
+            cb.checked = checked;
+          });
+        }
+
         document.addEventListener("DOMContentLoaded", function() {
           var sel = document.getElementById('task_weight_project_select');
           if (sel) { showProjectRules(sel.value); }
@@ -390,7 +451,7 @@
         });
       </script>
     <% else %>
-      <p style="color: #94a3b8;">There are no active projects in Redmine.</p>
+      <p class="tw-hint"><%= l(:text_weight_settings_no_projects) %></p>
     <% end %>
   </div>
 </div>

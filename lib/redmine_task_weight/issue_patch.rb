@@ -9,21 +9,24 @@ module RedmineTaskWeight
     private
 
     def calculate_and_assign_weight
-      unless self.project && self.project.module_enabled?(:task_weight)
-        return
-      end
+      return unless self.project && self.project.module_enabled?(:task_weight)
 
-      weight_field = find_weight_custom_field
+      weight_field = Configuration.weight_field
       unless weight_field
         Rails.logger.warn '[redmine_task_weight] Task Weight custom field was not found.'
         return
       end
 
-      all_settings = (Setting.plugin_redmine_task_weight || {}).with_indifferent_access
-      project_rules_all = all_settings[:project_rules] || {}
-      project_settings = (project_rules_all[self.project_id] || project_rules_all[self.project_id.to_s] || {}).with_indifferent_access
+      # Writing to a custom field that is not available for this issue
+      # (wrong project/tracker) is silently discarded by Redmine, so bail
+      # out early instead of pretending the value was stored.
+      unless available_custom_fields.include?(weight_field)
+        Rails.logger.warn "[redmine_task_weight] Issue ##{self.id || 'new'}: weight field " \
+                          "##{weight_field.id} is not available for tracker ##{tracker_id}; skipping."
+        return
+      end
 
-      mode = project_settings[:mode] || 'factorial'
+      mode = Configuration.mode(self.project_id)
 
       # Manual mode never calculates or overwrites a weight.
       if mode == 'manual'
@@ -31,25 +34,27 @@ module RedmineTaskWeight
         return
       end
 
-      # 1. Calculate the automatic weight for the current attributes.
-      auto_weight = compute_factorial_weight(self.project_id, self.tracker_id, self.category_id, self.priority_id)
+      rule = Configuration.project_rule(self.project_id)
+      auto_weight = compute_weight_for_current_attributes(rule, mode)
 
-      # 2. Read the previously stored value, if the issue already exists.
+      # 1. Read the previously stored value, if the issue already exists.
       saved_cv = self.custom_values.find { |v| v.custom_field_id == weight_field.id }
       saved_val_str = (saved_cv&.respond_to?(:value_was) && saved_cv.value_was.present? ? saved_cv.value_was : saved_cv&.value).to_s.strip
 
-      # 3. Read the value submitted in the current request.
+      # 2. Read the value submitted in the current request.
       submitted_val_str = self.custom_field_value(weight_field.id).to_s.strip
 
-      # Case A: editing an existing issue.
+      # 3. An explicit manual override submitted by an authorized user wins.
+      #    On an existing issue, only when the factors did not change; when
+      #    they did, the submitted value is respected unless it is exactly
+      #    the value the old factors would have produced.
       if self.persisted?
-        # Check whether any factor used by the calculation changed.
         tracker_changed  = self.respond_to?(:tracker_id_changed?)  && self.tracker_id_changed?
         category_changed = self.respond_to?(:category_id_changed?) && self.category_id_changed?
         priority_changed = self.respond_to?(:priority_id_changed?) && self.priority_id_changed?
 
         extra_cf_changed = false
-        extra_cf_id = project_settings[:custom_field_id]
+        extra_cf_id = rule[:custom_field_id]
         if extra_cf_id.present?
           extra_cv = self.custom_values.find { |v| v.custom_field_id == extra_cf_id.to_i }
           extra_cf_changed = extra_cv&.respond_to?(:value_changed?) && extra_cv.value_changed?
@@ -57,140 +62,96 @@ module RedmineTaskWeight
 
         factors_changed = tracker_changed || category_changed || priority_changed || extra_cf_changed
 
-        # When factors did not change (for example, only notes or status changed):
-        unless factors_changed
-          # Preserve an explicit weight submitted by an authorized user.
+        if !factors_changed
+          # A manual weight typed in the form (differs from the stored one)
+          # is preserved; other saves keep the stored value untouched.
           if submitted_val_str.present? && submitted_val_str != saved_val_str
             Rails.logger.info "[redmine_task_weight] Issue ##{self.id}: weight manually updated to '#{submitted_val_str}'."
             return
           end
 
-          # Keep an existing stored value without recalculating it.
           if saved_val_str.present?
             Rails.logger.info "[redmine_task_weight] Issue ##{self.id}: factors unchanged; keeping existing weight '#{saved_val_str}'."
             return
           end
-        end
+        else
+          # Factors changed: if the stored value is not the old automatic
+          # value it is a manual override and survives the recalculation.
+          if saved_val_str.present? && saved_val_str.to_f > 0
+            old_tracker_id  = (self.respond_to?(:tracker_id_was) ? self.tracker_id_was : tracker_id)
+            old_category_id = (self.respond_to?(:category_id_was) ? self.category_id_was : category_id)
+            old_priority_id = (self.respond_to?(:priority_id_was) ? self.priority_id_was : priority_id)
 
-        # When factors changed (tracker, category, priority, or extra field):
-        if factors_changed
-          # Preserve an explicit submitted value when it differs from the automatic result.
-          if submitted_val_str.present? && submitted_val_str != saved_val_str && (submitted_val_str.to_f - auto_weight).abs > 0.01
-            Rails.logger.info "[redmine_task_weight] Issue ##{self.id}: factors changed, but a manual weight '#{submitted_val_str}' was submitted."
-            return
-          end
-
-          # Determine whether the stored value was a previous manual override.
-          if saved_val_str.present?
-            saved_val_f = saved_val_str.to_f
-            old_tracker_id  = (self.respond_to?(:tracker_id_before_last_save) && self.tracker_id_before_last_save) || (self.respond_to?(:tracker_id_was) ? self.tracker_id_was : self.tracker_id)
-            old_category_id = (self.respond_to?(:category_id_before_last_save) && self.category_id_before_last_save) || (self.respond_to?(:category_id_was) ? self.category_id_was : self.category_id)
-            old_priority_id = (self.respond_to?(:priority_id_before_last_save) && self.priority_id_before_last_save) || (self.respond_to?(:priority_id_was) ? self.priority_id_was : self.priority_id)
-
-            old_auto_weight = compute_factorial_weight(self.project_id, old_tracker_id, old_category_id, old_priority_id)
-
-            # A value that differs from the previous automatic result is a manual override.
-            if (saved_val_f - old_auto_weight).abs > 0.01 && saved_val_f > 0
-              Rails.logger.info "[redmine_task_weight] Issue ##{self.id}: keeping manual override '#{saved_val_f}' after factor changes."
+            old_auto_weight = Configuration.compute(
+              mode: mode,
+              rule: rule,
+              tracker_id: old_tracker_id,
+              category_id: old_category_id,
+              priority_id: old_priority_id,
+              priority: priority_for(old_priority_id),
+              custom_field_id: rule[:custom_field_id].presence,
+              extra_value: extra_value_of(rule[:custom_field_id])
+            )
+            if (saved_val_str.to_f - old_auto_weight).abs > 0.01
+              Rails.logger.info "[redmine_task_weight] Issue ##{self.id}: keeping manual override '#{saved_val_str}' after factor changes."
               return
             end
           end
+
+          # The user typed a value for the new factors: respect it.
+          if submitted_val_str.present? && submitted_val_str != saved_val_str &&
+             (submitted_val_str.to_f - auto_weight).abs > 0.01
+            Rails.logger.info "[redmine_task_weight] Issue ##{self.id}: factors changed, manual weight '#{submitted_val_str}' submitted."
+            return
+          end
         end
-      end
-
-      # Case B: creating a new issue.
-      if self.new_record? && submitted_val_str.present?
-        submitted_val_f = submitted_val_str.to_f
-        if (submitted_val_f - auto_weight).abs > 0.01 && submitted_val_f > 0
-          Rails.logger.info "[redmine_task_weight] New issue: preserving submitted manual weight '#{submitted_val_f}'."
-          return
-        end
-      end
-
-      # Assign the automatic weight by default.
-      assign_weight_value(weight_field, auto_weight)
-    end
-
-    def compute_factorial_weight(proj_id, trk_id, cat_id_val, prio_id_val)
-      all_settings = (Setting.plugin_redmine_task_weight || {}).with_indifferent_access
-      project_rules_all = all_settings[:project_rules] || {}
-      project_settings = (project_rules_all[proj_id] || project_rules_all[proj_id.to_s] || {}).with_indifferent_access
-
-      mode = project_settings[:mode] || 'factorial'
-
-      if mode == 'priority'
-        prio_factors = (project_settings[:priority_factors] || {}).with_indifferent_access
-        if prio_id_val.present? && prio_factors[prio_id_val.to_s].present?
-          return prio_factors[prio_id_val.to_s].to_f
-        elsif self.priority
-          return self.priority.position.to_f
-        end
-        return 1.0
-      end
-
-      # Mode factorial
-      tracker_factors = (project_settings[:tracker_factors] || {}).with_indifferent_access
-      tracker_f = (trk_id.present? && tracker_factors[trk_id.to_s].present?) ? tracker_factors[trk_id.to_s].to_f : 1.0
-
-      cat_factors = (project_settings[:category_factors] || {}).with_indifferent_access
-      c_id = cat_id_val.present? ? cat_id_val.to_s : '0'
-      cat_f = (cat_factors[c_id] || 1.0).to_f
-
-      prio_factors = (project_settings[:priority_factors] || {}).with_indifferent_access
-      prio_f = if prio_id_val.present? && prio_factors[prio_id_val.to_s].present?
-                 prio_factors[prio_id_val.to_s].to_f
-               elsif self.priority
-                 self.priority.position.to_f
-               else
-                 1.0
-               end
-
-      custom_cf_f = 1.0
-      extra_cf_id = project_settings[:custom_field_id]
-      if extra_cf_id.present?
-        extra_cv = self.custom_values.find { |v| v.custom_field_id == extra_cf_id.to_i }
-        if extra_cv && extra_cv.value.present?
-          val = extra_cv.value.to_s.strip
-          cf_factors_all = (project_settings[:custom_field_factors] || {}).with_indifferent_access
-          cf_factors = (cf_factors_all[extra_cf_id] || {}).with_indifferent_access
-
-          if cf_factors[val].present?
-            custom_cf_f = cf_factors[val].to_f
-          elsif val.match?(/\A-?\d+(\.\d+)?\z/) && val.to_f > 0
-            custom_cf_f = val.to_f
+      else
+        # New issue with an explicit non-automatic weight.
+        if submitted_val_str.present?
+          submitted_val_f = submitted_val_str.to_f
+          if (submitted_val_f - auto_weight).abs > 0.01 && submitted_val_f > 0
+            Rails.logger.info "[redmine_task_weight] New issue: preserving submitted manual weight '#{submitted_val_f}'."
+            return
           end
         end
       end
 
-      (tracker_f * cat_f * prio_f * custom_cf_f).round(2)
+      assign_weight_value(weight_field, auto_weight)
     end
 
-    def format_weight(val)
-      f = val.to_f
-      (f % 1 == 0) ? f.to_i.to_s : f.round(2).to_s
+    def compute_weight_for_current_attributes(rule, mode)
+      Configuration.compute(
+        mode: mode,
+        rule: rule,
+        tracker_id: tracker_id,
+        category_id: category_id,
+        priority_id: priority_id,
+        priority: priority,
+        custom_field_id: rule[:custom_field_id].presence,
+        extra_value: extra_value_of(rule[:custom_field_id])
+      )
     end
 
-    def find_weight_custom_field
-      all_settings = (Setting.plugin_redmine_task_weight || {}).with_indifferent_access
-      target_id = all_settings[:weight_custom_field_id]
+    def extra_value_of(custom_field_id)
+      return nil if custom_field_id.blank?
 
-      if target_id.present?
-        field = IssueCustomField.find_by(id: target_id.to_i)
-        return field if field
-      end
+      cv = self.custom_values.find { |v| v.custom_field_id == custom_field_id.to_i }
+      cv&.value
+    end
 
-      IssueCustomField.find_by(name: 'Peso de la Tarea') ||
-      IssueCustomField.find_by(name: 'Task Weight') ||
-      IssueCustomField.find_by(name: 'Peso') ||
-      IssueCustomField.find_by(name: 'Weight')
+    def priority_for(priority_id)
+      return priority if priority_id == self.priority_id
+
+      IssuePriority.find_by(id: priority_id)
     end
 
     def assign_weight_value(weight_field, weight_val)
-      formatted_str = format_weight(weight_val)
+      formatted_str = Configuration.format_weight(weight_val)
       Rails.logger.info "[redmine_task_weight] Assigning automatic weight to issue ##{self.id || 'new'}: #{formatted_str}"
-      self.custom_field_values = { weight_field.id.to_s => formatted_str }
-      cv = self.custom_values.find { |v| v.custom_field_id == weight_field.id } || self.custom_values.build(custom_field: weight_field)
+      cv = self.custom_values.find { |v| v.custom_field_id == weight_field.id } ||
+           self.custom_values.build(customized: self, custom_field: weight_field)
       cv.value = formatted_str
+      self.custom_field_values = { weight_field.id.to_s => formatted_str }
     end
   end
 end

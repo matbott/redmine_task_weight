@@ -1,0 +1,62 @@
+<%
+  p_setting = RedmineTaskWeight::Configuration.project_rule(@project.id)
+  current_mode = p_setting[:mode].presence || 'factorial'
+  can_recalculate = User.current.allowed_to?({ controller: 'project_task_weight_settings', action: 'recalculate' }, @project)
+%>
+
+<div class="tw-project-settings" style="max-width: 760px;">
+  <h3><%= l(:label_task_weight_settings) %></h3>
+
+  <%= form_tag task_weight_settings_path(@project), method: :post, class: 'tabular' do %>
+    <fieldset class="box">
+      <legend><%= t(:label_task_weight_calculation_mode, project: @project.name) %></legend>
+      <p>
+        <label><%= l(:label_task_weight_mode_factorial) %></label>
+        <span>
+          <%= radio_button_tag 'project_rules[mode]', 'factorial', current_mode == 'factorial' %>
+          <span><%= l(:text_weight_mode_factorial_help) %></span>
+        </span>
+      </p>
+      <p>
+        <label><%= l(:label_task_weight_mode_priority) %></label>
+        <span>
+          <%= radio_button_tag 'project_rules[mode]', 'priority', current_mode == 'priority' %>
+          <span><%= l(:text_weight_mode_priority_help) %></span>
+        </span>
+      </p>
+      <p>
+        <label><%= l(:label_task_weight_mode_manual) %></label>
+        <span>
+          <%= radio_button_tag 'project_rules[mode]', 'manual', current_mode == 'manual' %>
+          <span><%= l(:text_weight_mode_manual_notice) %></span>
+        </span>
+      </p>
+      <p>
+        <%= submit_tag l(:label_task_weight_save) %>
+        <span class="tw-hint" style="color: #64748b; font-size: 0.9em;">
+          <%= l(:text_weight_settings_factors_hint) %>
+        </span>
+      </p>
+    </fieldset>
+  <% end %>
+
+  <% if can_recalculate %>
+    <fieldset class="box">
+      <legend><%= l(:label_task_weight_recalculate_title) %></legend>
+      <p class="tw-hint" style="color: #64748b;">
+        <%= l(:text_weight_recalculate_help) %>
+      </p>
+      <%= form_tag task_weight_recalculate_path(@project), method: :post do %>
+        <p>
+          <label style="float: none; width: auto; display: inline-flex; align-items: center; gap: 6px;">
+            <%= check_box_tag 'include_closed', '1', false, id: 'tw_project_include_closed' %>
+            <span><%= l(:label_task_weight_include_closed) %></span>
+          </label>
+        </p>
+        <p>
+          <%= submit_tag l(:label_task_weight_recalculate_button), name: nil %>
+        </p>
+      <% end %>
+    </fieldset>
+  <% end %>
+</div>

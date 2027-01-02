@@ -1,17 +1,22 @@
 <% 
   project = @project || (@issue ? @issue.project : nil)
+  # Only show the live preview to the users who can actually see the weight
+  # field in the issue form (administrators and the roles selected in the
+  # plugin settings). For anyone else the field is not rendered and the
+  # preview input does not exist, so do not emit the script at all.
   if project && project.module_enabled?(:task_weight)
-    all_settings = (Setting.plugin_redmine_task_weight || {}).with_indifferent_access
-    target_id = all_settings[:weight_custom_field_id]
-
-    weight_field = (target_id.present? ? IssueCustomField.find_by(id: target_id.to_i) : nil) || 
-                   IssueCustomField.find_by(name: 'Peso de la Tarea') || 
-                   IssueCustomField.find_by(name: 'Task Weight') || 
-                   IssueCustomField.find_by(name: 'Peso') || 
-                   IssueCustomField.find_by(name: 'Weight')
-    if weight_field
-      project_rules_all = all_settings[:project_rules] || {}
-      p_rules = (project_rules_all[project.id] || project_rules_all[project.id.to_s] || {}).with_indifferent_access
+    weight_field = RedmineTaskWeight::Configuration.weight_field
+    visible_to_user = weight_field && weight_field.visible_by?(project, User.current)
+    if visible_to_user
+      project_rules = RedmineTaskWeight::Configuration.project_rule(project.id)
+      p_rules = {
+        mode: project_rules[:mode].presence || 'factorial',
+        tracker_factors: project_rules[:tracker_factors] || {},
+        category_factors: project_rules[:category_factors] || {},
+        priority_factors: project_rules[:priority_factors] || {},
+        custom_field_id: project_rules[:custom_field_id].to_s,
+        custom_field_factors: project_rules[:custom_field_factors] || {}
+      }
 %>
   <script type="text/javascript">
     (function() {

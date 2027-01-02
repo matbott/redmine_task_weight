@@ -18,7 +18,7 @@ class TaskWeightsController < ApplicationController
                            Date.today.beginning_of_month.beginning_of_day..Date.today.end_of_month.end_of_day
                          end
 
-    weight_field = find_weight_custom_field
+    weight_field = RedmineTaskWeight::Configuration.weight_field
 
     @user_stats = {} # { user_name => { open_count: 0, open_weight: 0.0, closed_count: 0, closed_weight: 0.0 } }
 
@@ -26,9 +26,8 @@ class TaskWeightsController < ApplicationController
     open_statuses = IssueStatus.where(is_closed: false).pluck(:id)
     open_issues = @project.issues.where(status_id: open_statuses)
 
-    open_issues.includes(:assigned_to, :custom_values).find_each do |issue|
+    load_weights(open_issues, weight_field).each do |issue, weight_val|
       user_name = issue.assigned_to ? issue.assigned_to.name : l(:label_unassigned)
-      weight_val = extract_issue_weight(issue, weight_field)
 
       @user_stats[user_name] ||= { open_count: 0, open_weight: 0.0, closed_count: 0, closed_weight: 0.0 }
       @user_stats[user_name][:open_count] += 1
@@ -46,9 +45,8 @@ class TaskWeightsController < ApplicationController
       end
     end
 
-    closed_issues.includes(:assigned_to, :custom_values).find_each do |issue|
+    load_weights(closed_issues, weight_field).each do |issue, weight_val|
       user_name = issue.assigned_to ? issue.assigned_to.name : l(:label_unassigned)
-      weight_val = extract_issue_weight(issue, weight_field)
 
       @user_stats[user_name] ||= { open_count: 0, open_weight: 0.0, closed_count: 0, closed_weight: 0.0 }
       @user_stats[user_name][:closed_count] += 1
@@ -73,28 +71,22 @@ class TaskWeightsController < ApplicationController
 
   private
 
-  def find_weight_custom_field
-    all_settings = (Setting.plugin_redmine_task_weight || {}).with_indifferent_access
-    target_id = all_settings[:weight_custom_field_id]
+  # Yields [issue, weight] for the given scope reading only the weight
+  # custom values in one query instead of loading every custom value of
+  # every issue.
+  def load_weights(scope, weight_field)
+    issues = scope.includes(:assigned_to, :custom_values).to_a
+    return issues.map { |issue| [issue, 1.0] } unless weight_field
 
-    if target_id.present?
-      field = IssueCustomField.find_by(id: target_id.to_i)
-      return field if field
+    weight_values = {}
+    CustomValue.where(customized_type: 'Issue', customized_id: issues.map(&:id),
+                      custom_field_id: weight_field.id).pluck(:customized_id, :value).each do |issue_id, value|
+      weight_values[issue_id] = value.to_f
     end
 
-    IssueCustomField.find_by(name: 'Peso de la Tarea') ||
-    IssueCustomField.find_by(name: 'Task Weight') ||
-    IssueCustomField.find_by(name: 'Peso') ||
-    IssueCustomField.find_by(name: 'Weight')
-  end
-
-  def extract_issue_weight(issue, weight_field)
-    return 1.0 unless weight_field
-
-    cv = issue.custom_values.find { |v| v.custom_field_id == weight_field.id }
-    return 1.0 unless cv && cv.value.present?
-
-    val = cv.value.to_f
-    val > 0 ? val : 1.0
+    issues.map do |issue|
+      val = weight_values[issue.id]
+      [issue, (val && val > 0 ? val : 1.0)]
+    end
   end
 end
