@@ -2,7 +2,7 @@
 
 > **Author:** `matbott & 🤖`<br>
 > **Repository:** [github.com/matbott/redmine_task_weight](https://github.com/matbott/redmine_task_weight)<br>
-> **Version:** 1.4.0<br>
+> **Version:** 1.4.1<br>
 > **Compatibility:** Redmine 5.x, 6.x, and 7.x (Rails 6, 7, and 8; Zeitwerk compatible)
 
 ---
