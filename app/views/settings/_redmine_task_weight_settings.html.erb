@@ -161,6 +161,9 @@
           <button type="button" class="tw-radio-item" onclick="twToggleRoles(false);"><%= l(:label_task_weight_deselect_all) %></button>
           <%= submit_tag l(:label_task_weight_apply_visible), name: nil, class: 'tw-radio-item' %>
         </div>
+        <p class="tw-hint" style="margin-top: 8px;">
+          <%= l(:label_task_weight_visible_for_admins_help) %>
+        </p>
       <% end %>
     </div>
   <% end %>

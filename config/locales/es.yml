@@ -50,6 +50,7 @@ es:
   label_task_weight_show_field: "Mostrar el campo de peso a"
   label_task_weight_apply_visible: "Aplicar visibilidad"
   label_task_weight_visibility_updated: "Visibilidad del campo de peso actualizada."
+  label_task_weight_visibility_invalid: "Seleccione al menos un rol para que el campo de peso siga siendo visible para alguien."
   label_task_weight_select_all: "Seleccionar todos"
   label_task_weight_deselect_all: "Quitar selección"
   label_task_weight_save: "Guardar"

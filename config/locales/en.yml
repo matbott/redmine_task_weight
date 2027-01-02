@@ -50,6 +50,7 @@ en:
   label_task_weight_show_field: "Show the weight field to"
   label_task_weight_apply_visible: "Apply visibility"
   label_task_weight_visibility_updated: "Visibility of the weight field updated."
+  label_task_weight_visibility_invalid: "Select at least one role to keep the weight field visible to somebody."
   label_task_weight_select_all: "Select all"
   label_task_weight_deselect_all: "Deselect all"
   label_task_weight_save: "Save"

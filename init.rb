@@ -39,7 +39,7 @@ Redmine::Plugin.register :redmine_task_weight do
   author_url 'https://github.com/matbott/redmine_task_weight'
   url 'https://github.com/matbott/redmine_task_weight'
   description 'Automatically calculate issue workload weights using configurable per-project factors.'
-  version '1.4.0'
+  version '1.4.1'
 
   # Global plugin settings under Administration -> Plugins -> Configure.
   settings default: { 'project_rules' => {} }, partial: 'settings/redmine_task_weight_settings'
@@ -80,7 +80,7 @@ Rails.configuration.after_initialize do
         is_required: false,
         is_for_all: false,
         is_filter: true,
-        visible: true,
+        visible: false, # Hidden from regular users; roles are selected in the plugin settings.
         default_value: '1',
         description: 'Managed automatically by redmine_task_weight'
       )
