@@ -1,14 +1,15 @@
 module RedmineTaskWeight
   # Project settings tab: calculation mode and "apply to existing issues".
   #
-  # Uses the alias_method_chain pattern (project_settings_tabs_without_*) like
+  # Uses the alias chain pattern (project_settings_tabs_without_*) like
   # redmine_questions and redmineup_cms do: a plain include is silently
   # overwritten by whichever plugin chains this helper after ours.
   module ProjectsHelperPatch
     def self.included(base)
-      unless base.respond_to?(:project_settings_tabs_without_task_weight)
-        base.send(:alias_method_chain, :project_settings_tabs, :task_weight)
-      end
+      return if base.method_defined?(:project_settings_tabs_without_task_weight)
+
+      base.alias_method :project_settings_tabs_without_task_weight, :project_settings_tabs
+      base.alias_method :project_settings_tabs, :project_settings_tabs_with_task_weight
     end
 
     def project_settings_tabs_with_task_weight
