@@ -1,5 +1,6 @@
 require File.expand_path('../lib/redmine_task_weight/hooks', __FILE__)
 require File.expand_path('../lib/redmine_task_weight/configuration', __FILE__)
+require File.expand_path('../lib/redmine_task_weight/manual_override', __FILE__)
 require File.expand_path('../lib/redmine_task_weight/recalculator', __FILE__)
 require File.expand_path('../lib/redmine_task_weight/issue_patch', __FILE__)
 require File.expand_path('../lib/redmine_task_weight/project_patch', __FILE__)

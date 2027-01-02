@@ -6,12 +6,12 @@ module RedmineTaskWeight
     # Used when the plugin module is enabled on a project that already has
     # issues and from the "apply to existing issues" action of the settings.
     #
-    # Returns the number of updated issues.
+    # Returns a result hash: { updated:, skipped_manual:, skipped_unavailable: }
     #
     # * only open issues by default (the pending workload), all issues when
     #   +include_closed+ is true;
-    # * an issue whose stored value does not match its automatic value is a
-    #   manual override and is skipped (reported with +dry_run+);
+    # * a value that is neither the automatic result nor the Redmine default
+    #   is a manual override and is kept untouched (see ManualOverride);
     # * in manual mode nothing is recalculated.
     def recalculate_project(project, include_closed: false, dry_run: false)
       result = { updated: 0, skipped_manual: 0, skipped_unavailable: 0 }
@@ -42,11 +42,9 @@ module RedmineTaskWeight
         formatted = Configuration.format_weight(auto)
         current = current_weight(issue, field)
 
-        if current.present? && current != formatted
-          if manual_override?(current, auto)
-            result[:skipped_manual] += 1
-            next
-          end
+        if current.present? && current != formatted && ManualOverride.manual?(current, auto, field)
+          result[:skipped_manual] += 1
+          next
         end
 
         next if current == formatted
@@ -76,7 +74,7 @@ module RedmineTaskWeight
       formatted = Configuration.format_weight(auto)
       current = current_weight(issue, field)
       return false if current == formatted
-      return false if current.present? && manual_override?(current, auto)
+      return false if current.present? && ManualOverride.manual?(current, auto, field)
 
       set_weight(issue, field, formatted)
       true
@@ -106,15 +104,6 @@ module RedmineTaskWeight
     def current_weight(issue, field)
       cv = issue.custom_values.detect { |v| v.custom_field_id == field.id }
       cv&.value.to_s.strip
-    end
-
-    # A stored value that differs from the value its factors produce today
-    # was entered by hand: recalculation must not overwrite it. Comparing
-    # against the current automatic value (instead of the historical one
-    # used by the old save path) makes the check independent of the factor
-    # history.
-    def manual_override?(current, auto)
-      current.present? && (current.to_f - auto.to_f).abs > 0.01
     end
 
     def set_weight(issue, field, formatted)
